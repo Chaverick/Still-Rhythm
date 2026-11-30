@@ -206,9 +206,6 @@ export function TodayView({
       return 'Checking connected cameras to pick the straight-on view.';
     }
     if (status === 'running') {
-      if (pipActive) {
-        return 'Floating in your mini-window. Work in other tabs or apps freely.';
-      }
       return '';
     }
     return 'Begin switches your camera and mic on together, or toggle either below.';
