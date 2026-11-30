@@ -740,6 +740,28 @@ export function markMigratedFromStill(): void {
   }
 }
 
+const INTRO_DISMISSED_KEY = 'stillrhythm:intro-dismissed:v1';
+
+export function isIntroDismissed(): boolean {
+  try {
+    return localStorage.getItem(INTRO_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setIntroDismissed(dismissed: boolean): void {
+  try {
+    if (dismissed) {
+      localStorage.setItem(INTRO_DISMISSED_KEY, '1');
+    } else {
+      localStorage.removeItem(INTRO_DISMISSED_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export interface PersistedPostureStretch {
   postureState: PostureState;
   boutStartWallMs: number;

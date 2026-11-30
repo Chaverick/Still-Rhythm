@@ -136,11 +136,20 @@ export class RhythmSignalProcessor {
   private dualCameraActive = false;
   private secondaryCameraLabel = '';
 
-  // Debounced silent face-touch state
-  private activeTouchRegion: FaceTouchRegion | 'neck' | null = null;
-  private touchStartedMs = 0;
-  private touchLoggedForHold = false;
-  private lastTouchEndMs = 0;
+  // Debounced silent face-touch episode state (unified across regions so slight finger shifts never reset or double-count)
+  private faceTouchActive = false;
+  private faceTouchStartMs = 0;
+  private faceTouchLastSeenMs = 0;
+  private faceTouchLogged = false;
+  private lastFaceTouchEndMs = 0;
+  private faceTouchVotes: Record<FaceTouchRegion, number> = {
+    chin: 0,
+    cheek: 0,
+    noseMouth: 0,
+    forehead: 0,
+  };
+  private neckRubStartMs: number | null = null;
+  private neckRubLogged = false;
   private recentFaceTouchRegion: FaceTouchRegion | null = null;
   private recentFaceTouchUntilMs = 0;
 
@@ -416,8 +425,13 @@ export class RhythmSignalProcessor {
     this.lastPrimaryFaceY = null;
     this.lastPrimaryBgHash = null;
     this.lastSecondarySample = null;
-    this.activeTouchRegion = null;
-    this.touchLoggedForHold = false;
+    this.faceTouchActive = false;
+    this.faceTouchStartMs = 0;
+    this.faceTouchLastSeenMs = 0;
+    this.faceTouchLogged = false;
+    this.faceTouchVotes = { chin: 0, cheek: 0, noseMouth: 0, forehead: 0 };
+    this.neckRubStartMs = null;
+    this.neckRubLogged = false;
     this.shoulderPeakWindow = [];
     this.neckTiltSinceMs = null;
     this.neutralSamples = 0;
@@ -577,8 +591,10 @@ export class RhythmSignalProcessor {
 
     if (!frame.facePresent || !ub.headCenter) {
       this.aboveThresholdSec = Math.max(0, this.aboveThresholdSec - dtSec * 0.6);
-      this.activeTouchRegion = null;
-      this.touchLoggedForHold = false;
+      this.faceTouchActive = false;
+      this.faceTouchLogged = false;
+      this.neckRubStartMs = null;
+      this.neckRubLogged = false;
       this.neckTiltSinceMs = null;
       return this.getState(settings, nowWallMs, nowMs, context.inMeetingMode);
     }
@@ -852,39 +868,69 @@ export class RhythmSignalProcessor {
     }
 
     // 5. Silent debounced Face-Touch & Neck-Rub detection (NO alerts!)
+    // Unified episode tracking across chin/cheek/noseMouth/forehead so shifting fingers
+    // slightly during one touch never resets the hold timer OR double-counts a single rest!
     const region = ub.handNearFaceRegion;
-    if (region) {
-      if (this.activeTouchRegion !== region) {
-        this.activeTouchRegion = region;
-        this.touchStartedMs = nowMs;
-        this.touchLoggedForHold = false;
-      } else if (!this.touchLoggedForHold) {
-        const minHold = region === 'neck' ? NECK_RUB_MIN_MS : FACE_TOUCH_MIN_MS;
-        if (nowMs - this.touchStartedMs >= minHold) {
-          if (region === 'neck') {
-            if (nowMs - this.lastReliefMs.neckRub > RELIEF_COOLDOWN_MS) {
-              this.touchLoggedForHold = true;
-              this.lastReliefMs.neckRub = nowMs;
-              this.recentReliefTimes.push(nowWallMs);
-              this.recentReliefLabel = 'Neck rub';
-              this.recentReliefUntilMs = nowWallMs + 4000;
-              callbacks.onReliefMove('neckRub');
-            }
-          } else if (nowMs - this.lastTouchEndMs >= FACE_TOUCH_COOLDOWN_MS) {
-            this.touchLoggedForHold = true;
-            this.recentFaceTouchTimes.push(nowWallMs);
-            this.recentFaceTouchRegion = region;
-            this.recentFaceTouchUntilMs = nowWallMs + 3500;
-            callbacks.onFaceTouch(region);
+    const isFaceRegion = region !== null && region !== 'neck';
+
+    if (isFaceRegion) {
+      if (!this.faceTouchActive) {
+        this.faceTouchActive = true;
+        this.faceTouchStartMs = nowMs;
+        this.faceTouchLogged = false;
+        this.faceTouchVotes = { chin: 0, cheek: 0, noseMouth: 0, forehead: 0 };
+      }
+      this.faceTouchLastSeenMs = nowMs;
+      this.faceTouchVotes[region] += 1;
+
+      if (
+        !this.faceTouchLogged &&
+        nowMs - this.faceTouchStartMs >= FACE_TOUCH_MIN_MS &&
+        nowMs - this.lastFaceTouchEndMs >= FACE_TOUCH_COOLDOWN_MS
+      ) {
+        // Pick the most-touched region across the hold window
+        const regions: FaceTouchRegion[] = ['chin', 'cheek', 'noseMouth', 'forehead'];
+        let winner: FaceTouchRegion = region;
+        let maxVotes = -1;
+        for (const r of regions) {
+          if (this.faceTouchVotes[r] > maxVotes) {
+            maxVotes = this.faceTouchVotes[r];
+            winner = r;
           }
         }
+        this.faceTouchLogged = true;
+        this.recentFaceTouchTimes.push(nowWallMs);
+        this.recentFaceTouchRegion = winner;
+        this.recentFaceTouchUntilMs = nowWallMs + 3500;
+        callbacks.onFaceTouch(winner);
+      }
+    } else if (this.faceTouchActive && nowMs - this.faceTouchLastSeenMs > 420) {
+      // End episode only after >420ms clear so single-frame hand occlusion flicker doesn't split one touch into two
+      this.faceTouchActive = false;
+      this.faceTouchLogged = false;
+      this.lastFaceTouchEndMs = nowMs;
+    }
+
+    // Separate silent neck-rub tracking (only when no facial region is active)
+    if (region === 'neck') {
+      if (this.neckRubStartMs === null) {
+        this.neckRubStartMs = nowMs;
+        this.neckRubLogged = false;
+      } else if (
+        !this.neckRubLogged &&
+        nowMs - this.neckRubStartMs >= NECK_RUB_MIN_MS &&
+        nowMs - this.lastReliefMs.neckRub > RELIEF_COOLDOWN_MS
+      ) {
+        this.neckRubLogged = true;
+        this.lastReliefMs.neckRub = nowMs;
+        this.recentReliefTimes.push(nowWallMs);
+        this.recentReliefLabel = 'Neck rub';
+        this.recentReliefUntilMs = nowWallMs + 4000;
+        callbacks.onReliefMove('neckRub');
       }
     } else {
-      if (this.activeTouchRegion !== null) {
-        this.lastTouchEndMs = nowMs;
-      }
-      this.activeTouchRegion = null;
-      this.touchLoggedForHold = false;
+      this.neckRubStartMs = null;
+      this.neckRubLogged = false;
     }
 
     if (this.recentFaceTouchTimes.length > 40) {

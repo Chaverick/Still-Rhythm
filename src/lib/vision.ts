@@ -62,7 +62,6 @@ const NOSE_TIP = 1;
 
 const PRIMARY_TIP_INDICES = new Set([4, 8, 12]);
 const TRACKED_HAND_INDICES = [4, 8, 12, 16, 7, 6, 3, 11];
-const FACE_TOUCH_HAND_INDICES = [4, 8, 12, 9];
 const DRINKING_LOWER_HAND_INDICES = [0, 9, 12, 16, 20];
 
 interface CachedFace {
@@ -962,50 +961,81 @@ export class LocalVisionEngine {
       }
 
       // Silent passive face-touch & neck-rub region classification
-      // (skip while drinking from a glass so sipping doesn't inflate face-touch counts either!)
+      // Reject foreground open-air gestures (hand much closer to webcam than face) & drinking!
       if (
         activeFace &&
         !handInZone &&
         handSuppressedReason !== 'drinking' &&
+        handSuppressedReason !== 'foreground' &&
         nowMs - this.lastDrinkingMs > 2800 &&
         handNearFaceRegion === null
       ) {
-        const touchRadius = activeFace.eyeSpan * 0.26;
-        const neckTop = activeFace.chinPoint.y + activeFace.faceHeight * 0.08;
-        const neckBottom = activeFace.chinPoint.y + activeFace.faceHeight * 0.78;
-        const neckHalfW = activeFace.eyeSpan * 0.72;
+        const handScaleRatio = handSize / Math.max(0.05, activeFace.eyeSpan);
+        const isForegroundGesture = handScaleRatio >= 1.52;
 
-        for (const idx of FACE_TOUCH_HAND_INDICES) {
-          const pt = hand[idx];
-          if (!pt) continue;
+        if (!isForegroundGesture) {
+          const touchRadius = activeFace.eyeSpan * 0.28;
+          // Use actual fingertips (thumb, index, middle, ring) — exclude middle knuckle (9)
+          // which often sits below the chin in open air while typing/resting.
+          const tipIndices = [4, 8, 12, 16] as const;
 
-          if (
-            pt.y >= neckTop &&
-            pt.y <= neckBottom &&
-            Math.abs((pt.x - activeFace.chinPoint.x) * aspect) <= neckHalfW
-          ) {
-            handNearFaceRegion = 'neck';
-            break;
+          let bestRegion: FaceTouchRegion | null = null;
+          let bestDist = Infinity;
+
+          for (const idx of tipIndices) {
+            const pt = hand[idx];
+            if (!pt) continue;
+
+            const dChin = distPointToPolylineIso(pt, activeFace.chinPoly, aspect, false);
+            if (dChin <= touchRadius && dChin < bestDist) {
+              bestDist = dChin;
+              bestRegion = 'chin';
+            }
+
+            const dCheek = Math.min(
+              distPointToPolylineIso(pt, activeFace.leftCheekPoly, aspect, false),
+              distPointToPolylineIso(pt, activeFace.rightCheekPoly, aspect, false)
+            );
+            if (dCheek <= touchRadius && dCheek < bestDist) {
+              bestDist = dCheek;
+              bestRegion = 'cheek';
+            }
+
+            const dMouth = distPointToPolylineIso(pt, activeFace.noseMouthPoly, aspect, false);
+            if (dMouth <= touchRadius * 0.92 && dMouth < bestDist) {
+              bestDist = dMouth;
+              bestRegion = 'noseMouth';
+            }
+
+            const dForehead = distPointToPolylineIso(pt, activeFace.foreheadPoly, aspect, false);
+            if (dForehead <= touchRadius * 0.85 && dForehead < bestDist) {
+              bestDist = dForehead;
+              bestRegion = 'forehead';
+            }
           }
 
-          if (distPointToPolylineIso(pt, activeFace.chinPoly, aspect, false) <= touchRadius) {
-            handNearFaceRegion = 'chin';
-            break;
-          }
-          if (
-            distPointToPolylineIso(pt, activeFace.leftCheekPoly, aspect, false) <= touchRadius ||
-            distPointToPolylineIso(pt, activeFace.rightCheekPoly, aspect, false) <= touchRadius
-          ) {
-            handNearFaceRegion = 'cheek';
-            break;
-          }
-          if (distPointToPolylineIso(pt, activeFace.noseMouthPoly, aspect, false) <= touchRadius * 0.9) {
-            handNearFaceRegion = 'noseMouth';
-            break;
-          }
-          if (distPointToPolylineIso(pt, activeFace.foreheadPoly, aspect, false) <= touchRadius * 0.8) {
-            handNearFaceRegion = 'forehead';
-            break;
+          if (bestRegion !== null) {
+            handNearFaceRegion = bestRegion;
+          } else {
+            // Only classify as neck rub if NO facial region was touched and >=2 fingertips sit on neck
+            const neckTop = activeFace.chinPoint.y + activeFace.faceHeight * 0.14;
+            const neckBottom = activeFace.chinPoint.y + activeFace.faceHeight * 0.68;
+            const neckHalfW = activeFace.eyeSpan * 0.56;
+            let neckTips = 0;
+            for (const idx of tipIndices) {
+              const pt = hand[idx];
+              if (
+                pt &&
+                pt.y >= neckTop &&
+                pt.y <= neckBottom &&
+                Math.abs((pt.x - activeFace.chinPoint.x) * aspect) <= neckHalfW
+              ) {
+                neckTips += 1;
+              }
+            }
+            if (neckTips >= 2) {
+              handNearFaceRegion = 'neck';
+            }
           }
         }
       }

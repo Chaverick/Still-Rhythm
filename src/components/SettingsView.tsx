@@ -40,6 +40,8 @@ interface SettingsViewProps {
   frameGeometry: FrameGeometry | null;
   dwellSec: number;
   diagnostics: VisionDiagnostics;
+  introDismissed: boolean;
+  onShowIntro: () => void;
   onMigrateFromStill: () => void;
   onExportData: () => void;
   onImportFile: (file: File) => void;
@@ -80,6 +82,8 @@ export function SettingsView({
   frameGeometry,
   dwellSec,
   diagnostics,
+  introDismissed,
+  onShowIntro,
   onMigrateFromStill,
   onExportData,
   onImportFile,
@@ -622,6 +626,20 @@ export function SettingsView({
                   Switch to {theme === 'light' ? 'Dark' : 'Paper'}
                 </button>
               </div>
+
+              {introDismissed && (
+                <div className="toggle-row">
+                  <div className="toggle-copy">
+                    <div className="toggle-title">First-time quick-start guide</div>
+                    <p className="toggle-desc">
+                      Bring back the 3-step welcome intro card at the top of Today.
+                    </p>
+                  </div>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={onShowIntro}>
+                    Show intro
+                  </button>
+                </div>
+              )}
             </div>
           </section>
 

@@ -21,6 +21,7 @@ import {
   getLocalDateKey,
   hasMigratedFromStill,
   inspectLegacyStillData,
+  isIntroDismissed,
   loadBuckets,
   loadCalibration,
   loadDays,
@@ -39,6 +40,7 @@ import {
   saveEvents,
   saveNotes,
   saveSettings,
+  setIntroDismissed,
   type LegacyStillSummary,
   type StillBackupPayload,
 } from './lib/storage';
@@ -85,6 +87,7 @@ export function App() {
   const [events, setEvents] = useState<AwarenessEvent[]>(loadEvents);
   const [notes, setNotes] = useState<NoteEntry[]>(loadNotes);
   const [dismissedSummaryDate, setDismissedSummaryDate] = useState<string>(loadDismissedSummaryDate);
+  const [introDismissed, setIntroDismissedState] = useState<boolean>(isIntroDismissed);
   const [pipActive, setPipActive] = useState(false);
   const [pipWindowRef, setPipWindowRef] = useState<Window | null>(null);
   const [falseAlarmTimestamps, setFalseAlarmTimestamps] = useState<number[]>([]);
@@ -989,6 +992,16 @@ export function App() {
             voiceCalProgress={session.voiceCalProgress}
             cameraAngleWarning={session.cameraAngleWarning}
             morningStory={morningStory}
+            showIntro={!introDismissed}
+            todayNotesCount={notes.filter((n) => n.dateKey === todayKey).length}
+            onDismissIntro={() => {
+              setIntroDismissedState(true);
+              setIntroDismissed(true);
+            }}
+            onAddQuickNote={(text, tags) => {
+              handleAddNote(text, tags);
+              session.showWhisper('Note saved to Today & Patterns', undefined, 3200);
+            }}
             onDismissMorningStory={handleDismissMorningStory}
             onOpenPatterns={() => setActiveTab('patterns')}
             onOpenCalmTools={() => setActiveTab('calm')}
@@ -1084,6 +1097,12 @@ export function App() {
             frameGeometry={session.frameGeometry}
             dwellSec={session.dwellSec}
             diagnostics={session.diagnostics}
+            introDismissed={introDismissed}
+            onShowIntro={() => {
+              setIntroDismissedState(false);
+              setIntroDismissed(false);
+              setActiveTab('today');
+            }}
             onMigrateFromStill={handleMigrateFromStill}
             onExportData={handleExportData}
             onImportFile={handleImportFile}

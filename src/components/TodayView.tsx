@@ -3,6 +3,7 @@ import type { DailyStoryReport } from '../lib/patterns';
 import type { VoiceCalibrationProgress } from '../lib/voiceMonitor';
 import {
   CALMING_TECHNIQUES,
+  CONTEXT_TAGS,
   formatCameraLabel,
   formatDuration,
   formatShortDuration,
@@ -43,6 +44,10 @@ interface TodayViewProps {
   voiceCalProgress: VoiceCalibrationProgress;
   cameraAngleWarning: CameraAngleWarning | null;
   morningStory: DailyStoryReport | null;
+  showIntro: boolean;
+  todayNotesCount: number;
+  onDismissIntro: () => void;
+  onAddQuickNote: (text: string, tags: string[]) => void;
   onDismissMorningStory: () => void;
   onOpenPatterns: () => void;
   onOpenCalmTools: () => void;
@@ -93,6 +98,10 @@ export function TodayView({
   voiceCalProgress,
   cameraAngleWarning,
   morningStory,
+  showIntro,
+  todayNotesCount,
+  onDismissIntro,
+  onAddQuickNote,
   onDismissMorningStory,
   onOpenPatterns,
   onOpenCalmTools,
@@ -128,6 +137,25 @@ export function TodayView({
 }: TodayViewProps) {
   const [inlinePacerOpen, setInlinePacerOpen] = useState(false);
   const [altTechniqueOffset, setAltTechniqueOffset] = useState(0);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [noteTags, setNoteTags] = useState<string[]>([]);
+  const [noteFocused, setNoteFocused] = useState(false);
+
+  const toggleNoteTag = (tag: string) => {
+    setNoteTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  };
+
+  const handleQuickNoteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = noteDraft.trim();
+    if (!trimmed) return;
+    onAddQuickNote(trimmed, noteTags);
+    setNoteDraft('');
+    setNoteTags([]);
+    setNoteFocused(false);
+  };
 
   const isRunning = status === 'running';
   const isBusy =
@@ -206,6 +234,18 @@ export function TodayView({
     CALMING_TECHNIQUES[(baseIdx + altTechniqueOffset) % CALMING_TECHNIQUES.length];
 
   const touchesToday = totalFaceTouches(today.faceTouches);
+  const topFaceTouchSub = (() => {
+    if (touchesToday <= 0) return 'today';
+    const entries: Array<[string, number]> = [
+      ['chin', today.faceTouches.chin],
+      ['cheek', today.faceTouches.cheek],
+      ['mouth', today.faceTouches.noseMouth],
+      ['forehead', today.faceTouches.forehead],
+    ];
+    entries.sort((a, b) => b[1] - a[1]);
+    const [topLabel, topCount] = entries[0];
+    return topCount > 0 ? `· ${topCount} ${topLabel}` : 'today';
+  })();
   const adjustmentsToday = totalReliefMoves(today);
 
   const restlessnessLabel = !isRunning
@@ -222,6 +262,73 @@ export function TodayView({
 
   return (
     <div className="view-stack">
+      {/* Dismissible First-Time Welcome / Quick-Start Guide */}
+      {showIntro && (
+        <section className="intro-welcome-card" aria-label="Welcome to Still Rhythm">
+          <div className="welcome-header">
+            <span className="section-label">Quick start</span>
+            <button
+              type="button"
+              id="btn-dismiss-intro-x"
+              className="text-link-btn text-link-btn--muted"
+              aria-label="Hide welcome guide"
+              onClick={onDismissIntro}
+            >
+              Hide ✕
+            </button>
+          </div>
+          <h2 className="intro-welcome-title">Welcome to Still Rhythm</h2>
+          <p className="intro-welcome-lead">
+            A calm, 100% on-device companion for eyebrow awareness, speaking volume, restlessness,
+            and sit/stand desk balance — nothing is ever recorded or sent off your laptop.
+          </p>
+          <div className="intro-steps-grid">
+            <div className="intro-step-item">
+              <span className="intro-step-num">1 · Start</span>
+              <span className="intro-step-title">Tap Begin session</span>
+              <p className="intro-step-copy">
+                Switches your camera and mic on together. You can toggle either on or off anytime.
+              </p>
+            </div>
+            <div className="intro-step-item">
+              <span className="intro-step-num">2 · Float</span>
+              <span className="intro-step-title">Pop out Mini-window</span>
+              <p className="intro-step-copy">
+                Keeps a tiny card floating over other tabs and Mac apps so you can work naturally.
+              </p>
+            </div>
+            <div className="intro-step-item">
+              <span className="intro-step-num">3 · Notice &amp; reset</span>
+              <span className="intro-step-title">Gentle cues, zero shame</span>
+              <p className="intro-step-copy">
+                A soft glow &amp; chime cue hands near your brows. Use Calm for a 60s guided breath
+                and Patterns to see your week.
+              </p>
+            </div>
+          </div>
+          <div className="welcome-actions">
+            {!isRunning && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={isBusy}
+                onClick={onStart}
+              >
+                Begin session
+              </button>
+            )}
+            <button
+              type="button"
+              id="btn-dismiss-intro"
+              className="btn btn-subtle btn-sm"
+              onClick={onDismissIntro}
+            >
+              Got it, hide intro
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Contextual: Morning Summary Card (only shows starting the next day until dismissed) */}
       {morningStory && (
         <MorningSummaryCard
@@ -856,14 +963,70 @@ export function TodayView({
               <span className="silent-cell-label">Face touches</span>
               <span className="silent-cell-val tabular">
                 {touchesToday}{' '}
-                <span className="silent-cell-sub">
-                  {touchesToday > 0 ? `· ${today.faceTouches.chin} chin` : 'today'}
-                </span>
+                <span className="silent-cell-sub">{topFaceTouchSub}</span>
               </span>
             </div>
           </div>
         </div>
       </section>
+
+      {/* Quick 1-line note for Today (tags expand gently only while typing) */}
+      <form className="today-note-card" onSubmit={handleQuickNoteSubmit} aria-label="Add a quick note for today">
+        <div className="today-note-row">
+          <input
+            type="text"
+            id="input-today-quick-note"
+            className="today-note-input"
+            placeholder="Jot a quick note for today (trigger, meeting, win)…"
+            maxLength={280}
+            value={noteDraft}
+            onFocus={() => setNoteFocused(true)}
+            onChange={(e) => setNoteDraft(e.target.value)}
+          />
+          {noteDraft.trim().length > 0 ? (
+            <button type="submit" id="btn-save-today-note" className="btn btn-primary btn-xs">
+              Save note
+            </button>
+          ) : todayNotesCount > 0 ? (
+            <button
+              type="button"
+              className="text-link-btn text-link-btn--muted"
+              onClick={onOpenPatterns}
+            >
+              {todayNotesCount} {todayNotesCount === 1 ? 'note' : 'notes'} today →
+            </button>
+          ) : null}
+        </div>
+        {(noteFocused || noteDraft.trim().length > 0) && (
+          <div className="today-note-extras">
+            <div className="today-note-tags" role="group" aria-label="Optional context tags">
+              {CONTEXT_TAGS.map((tag) => {
+                const active = noteTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={`tag-chip ${active ? 'tag-chip--active' : ''}`}
+                    onClick={() => toggleNoteTag(tag)}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className="text-link-btn text-link-btn--muted"
+              onClick={() => {
+                setNoteFocused(false);
+                if (!noteDraft.trim()) setNoteTags([]);
+              }}
+            >
+              Done
+            </button>
+          </div>
+        )}
+      </form>
 
       <div className="today-quiet-foot">
         <span className="today-quiet-note">
