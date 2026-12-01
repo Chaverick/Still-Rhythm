@@ -1147,7 +1147,15 @@ export function TodayView({
 
       <div className="today-quiet-foot">
         <span className="today-quiet-note">
-          100% on-device · Zero video or audio saved
+          100% on-device · Zero video or audio saved ·{' '}
+          <a
+            href="https://github.com/Chaverick/Still-Rhythm"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-link-btn"
+          >
+            GitHub ↗
+          </a>
         </span>
         <button
           type="button"
