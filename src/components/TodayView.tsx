@@ -72,6 +72,8 @@ interface TodayViewProps {
   onSnoozeCalming: () => void;
   onCompleteCalmingReset: (techniqueId: CalmingTechniqueId) => void;
   onStart: () => void;
+  onStartCameraOnly: () => void;
+  onStartWithMic: () => void;
   onStop: () => void;
   pipSupported: boolean;
   autoPipSupported: boolean;
@@ -131,6 +133,8 @@ export function TodayView({
   onSnoozeCalming,
   onCompleteCalmingReset,
   onStart,
+  onStartCameraOnly,
+  onStartWithMic,
   onStop,
   pipSupported,
   autoPipPermission,
@@ -376,13 +380,13 @@ export function TodayView({
         </section>
       )}
 
-      {/* Returning Mic User Prompt — ONLY shown on reload if they turned on Mic last session */}
+      {/* Returning Mic User Prompt — ONLY shown on reload if they used Mic once (last time, not before) */}
       {showMicReloadPrompt && !showIntro && !micOn && (
         <div className="mic-reload-prompt" role="region" aria-label="Optional microphone prompt">
           <div className="mic-reload-copy">
-            <strong>Turn on mic for restlessness tracking again?</strong>{' '}
+            <strong>Use mic for restlessness tracking again?</strong>{' '}
             <span>
-              You used the mic last time for smarter speaking &amp; restlessness detection.
+              We saw you gave mic access last time (but not before) — want to turn it on now?
             </span>
           </div>
           <div className="mic-reload-actions">
@@ -393,7 +397,7 @@ export function TodayView({
               disabled={isBusy}
               onClick={onAcceptMicReload}
             >
-              {isRunning ? 'Turn Mic on' : 'Start with Mic'}
+              {isRunning ? 'Turn Mic on' : 'Begin (Camera + Mic)'}
             </button>
             <button
               type="button"
@@ -505,21 +509,35 @@ export function TodayView({
 
         <div className="hero-toolbar">
           {!isRunning ? (
-            <button
-              type="button"
-              id="btn-session-toggle"
-              className="btn btn-primary btn-sm"
-              disabled={isBusy}
-              onClick={onStart}
-            >
-              {status === 'requesting-camera'
-                ? 'Starting…'
-                : status === 'loading-models'
-                  ? 'Loading…'
-                  : status === 'choosing-camera'
-                    ? 'Finding camera…'
-                    : 'Begin session'}
-            </button>
+            <>
+              <button
+                type="button"
+                id="btn-session-toggle"
+                className="btn btn-primary btn-sm"
+                disabled={isBusy}
+                onClick={onStart}
+              >
+                {status === 'requesting-camera'
+                  ? 'Starting…'
+                  : status === 'loading-models'
+                    ? 'Loading…'
+                    : status === 'choosing-camera'
+                      ? 'Finding camera…'
+                      : micOptIn
+                        ? 'Begin (Camera + Mic)'
+                        : 'Begin (Camera)'}
+              </button>
+              {!isBusy && (
+                <button
+                  type="button"
+                  id="btn-session-alt-start"
+                  className="btn btn-subtle btn-sm"
+                  onClick={micOptIn ? onStartCameraOnly : onStartWithMic}
+                >
+                  {micOptIn ? 'Camera only' : 'Begin (Camera + Mic)'}
+                </button>
+              )}
+            </>
           ) : (
             <button
               type="button"

@@ -804,6 +804,76 @@ export function setMicUsedLastSession(used: boolean): void {
   }
 }
 
+const MIC_DAYS_KEY = 'stillrhythm:mic-days:v1';
+
+/**
+ * Tracks distinct local date keys on which the user actively used the microphone.
+ * - >= 2 days: treated as a regular Camera + Mic user (defaults to opening both).
+ * - == 1 day:  shows a one-time friendly prompt asking if they want mic again.
+ * - == 0 days: camera-only default with zero prompts.
+ * Automatically backfills existing multi-day Still Rhythm users who already had micEnabled=true.
+ */
+export function loadMicUsageDays(
+  days: Record<string, DaySummary>,
+  settings: StillSettings
+): string[] {
+  try {
+    const raw = localStorage.getItem(MIC_DAYS_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter((k): k is string => typeof k === 'string');
+      }
+    }
+
+    // One-time smart backfill for existing users upgrading to this version
+    if (settings.micEnabled) {
+      const activeDayKeys = Object.entries(days)
+        .filter(([, d]) => d.calmSeconds + d.standingSeconds + d.sittingSeconds > 0)
+        .map(([k]) => k)
+        .sort();
+      if (activeDayKeys.length >= 2) {
+        localStorage.setItem(MIC_DAYS_KEY, JSON.stringify(activeDayKeys));
+        return activeDayKeys;
+      }
+    }
+
+    if (wasMicUsedLastSession()) {
+      const seed = [getLocalDateKey()];
+      localStorage.setItem(MIC_DAYS_KEY, JSON.stringify(seed));
+      return seed;
+    }
+
+    return [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordMicUsageDay(dateKey: string = getLocalDateKey()): string[] {
+  try {
+    const raw = localStorage.getItem(MIC_DAYS_KEY);
+    const existing: string[] = raw ? JSON.parse(raw) : [];
+    const set = new Set(Array.isArray(existing) ? existing.filter((k) => typeof k === 'string') : []);
+    set.add(dateKey);
+    const next = Array.from(set).sort();
+    localStorage.setItem(MIC_DAYS_KEY, JSON.stringify(next));
+    setMicUsedLastSession(true);
+    return next;
+  } catch {
+    return [dateKey];
+  }
+}
+
+export function clearMicUsageDays(): void {
+  try {
+    localStorage.setItem(MIC_DAYS_KEY, '[]');
+    setMicUsedLastSession(false);
+  } catch {
+    // ignore
+  }
+}
+
 export interface PersistedPostureStretch {
   postureState: PostureState;
   boutStartWallMs: number;

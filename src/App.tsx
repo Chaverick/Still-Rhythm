@@ -19,6 +19,7 @@ import { buildDailyStory } from './lib/patterns';
 import { requestDesktopBannerPermission, setTabAlertVisual } from './lib/visualAlerts';
 import {
   clearAllLocalData,
+  clearMicUsageDays,
   createId,
   getEmptyBucket,
   getEmptyDay,
@@ -32,12 +33,14 @@ import {
   loadDays,
   loadDismissedSummaryDate,
   loadEvents,
+  loadMicUsageDays,
   loadNotes,
   loadSettings,
   markMigratedFromStill,
   mergeBackupPayload,
   mergeLegacySettings,
   readLegacyStillBackup,
+  recordMicUsageDay,
   saveBuckets,
   saveCalibration,
   saveDays,
@@ -46,8 +49,6 @@ import {
   saveNotes,
   saveSettings,
   setIntroDismissed,
-  setMicUsedLastSession,
-  wasMicUsedLastSession,
   type LegacyStillSummary,
   type StillBackupPayload,
 } from './lib/storage';
@@ -118,8 +119,12 @@ export function App() {
     if (pref === 'shown') return false;
     return hasPriorUserHistory(days, events, notes);
   });
-  const [micOptIn, setMicOptIn] = useState(false);
-  const [showMicReloadPrompt, setShowMicReloadPrompt] = useState<boolean>(wasMicUsedLastSession);
+  const [micOptIn, setMicOptIn] = useState<boolean>(
+    () => loadMicUsageDays(days, settings).length >= 2
+  );
+  const [showMicReloadPrompt, setShowMicReloadPrompt] = useState<boolean>(
+    () => loadMicUsageDays(days, settings).length === 1
+  );
   const [pipActive, setPipActive] = useState(false);
   const [pipWindowRef, setPipWindowRef] = useState<Window | null>(null);
   const [falseAlarmTimestamps, setFalseAlarmTimestamps] = useState<number[]>([]);
@@ -1072,7 +1077,7 @@ export function App() {
             onAcceptMicReload={() => {
               setMicOptIn(true);
               setShowMicReloadPrompt(false);
-              setMicUsedLastSession(true);
+              recordMicUsageDay();
               if (!settings.micEnabled) {
                 updateSettings({ micEnabled: true });
               }
@@ -1088,7 +1093,7 @@ export function App() {
             onDeclineMicReload={() => {
               setMicOptIn(false);
               setShowMicReloadPrompt(false);
-              setMicUsedLastSession(false);
+              clearMicUsageDays();
             }}
             onAddQuickNote={(text, tags) => {
               handleAddNote(text, tags);
@@ -1109,13 +1114,10 @@ export function App() {
               if (turningOn) {
                 setMicOptIn(true);
                 setShowMicReloadPrompt(false);
-                setMicUsedLastSession(true);
+                recordMicUsageDay();
                 if (!settings.micEnabled) {
                   updateSettings({ micEnabled: true });
                 }
-              } else {
-                setMicOptIn(false);
-                setMicUsedLastSession(false);
               }
               void session.toggleMic();
             }}
@@ -1131,12 +1133,26 @@ export function App() {
               pip.primeCanvasVideo();
               if (micOptIn) {
                 setShowMicReloadPrompt(false);
-                setMicUsedLastSession(true);
+                recordMicUsageDay();
                 if (!settings.micEnabled) {
                   updateSettings({ micEnabled: true });
                 }
               }
               void session.startSession(undefined, { withMic: micOptIn });
+            }}
+            onStartCameraOnly={() => {
+              pip.primeCanvasVideo();
+              void session.startSession(undefined, { withMic: false });
+            }}
+            onStartWithMic={() => {
+              pip.primeCanvasVideo();
+              setMicOptIn(true);
+              setShowMicReloadPrompt(false);
+              recordMicUsageDay();
+              if (!settings.micEnabled) {
+                updateSettings({ micEnabled: true });
+              }
+              void session.startSession(undefined, { withMic: true });
             }}
             onStop={session.stopSession}
             pipSupported={pip.isSupported}
