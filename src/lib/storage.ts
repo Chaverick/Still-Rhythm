@@ -254,7 +254,7 @@ export const DEFAULT_SETTINGS: StillSettings = {
   sitStandGuidanceEnabled: true,
   sitWindowMinutes: 40,
   standWindowMinutes: 25,
-  micEnabled: true,
+  micEnabled: false,
   voiceComfortMinDb: 46,
   voiceComfortMaxDb: 66,
   voiceCalOffsetDb: 0,
@@ -760,6 +760,45 @@ export function isIntroDismissed(): boolean {
 export function setIntroDismissed(dismissed: boolean): void {
   try {
     localStorage.setItem(INTRO_DISMISSED_KEY, dismissed ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
+const VOICE_WAVE_OPEN_KEY = 'stillrhythm:voice-wave-open:v1';
+const MIC_USED_LAST_KEY = 'stillrhythm:mic-used-last-session:v1';
+
+export function loadVoiceWaveOpen(): boolean {
+  try {
+    return localStorage.getItem(VOICE_WAVE_OPEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveVoiceWaveOpen(open: boolean): void {
+  try {
+    localStorage.setItem(VOICE_WAVE_OPEN_KEY, open ? '1' : '0');
+  } catch {
+    // ignore
+  }
+}
+
+export function wasMicUsedLastSession(): boolean {
+  try {
+    return localStorage.getItem(MIC_USED_LAST_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setMicUsedLastSession(used: boolean): void {
+  try {
+    if (used) {
+      localStorage.setItem(MIC_USED_LAST_KEY, '1');
+    } else {
+      localStorage.removeItem(MIC_USED_LAST_KEY);
+    }
   } catch {
     // ignore
   }

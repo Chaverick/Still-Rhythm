@@ -46,6 +46,8 @@ import {
   saveNotes,
   saveSettings,
   setIntroDismissed,
+  setMicUsedLastSession,
+  wasMicUsedLastSession,
   type LegacyStillSummary,
   type StillBackupPayload,
 } from './lib/storage';
@@ -116,6 +118,8 @@ export function App() {
     if (pref === 'shown') return false;
     return hasPriorUserHistory(days, events, notes);
   });
+  const [micOptIn, setMicOptIn] = useState(false);
+  const [showMicReloadPrompt, setShowMicReloadPrompt] = useState<boolean>(wasMicUsedLastSession);
   const [pipActive, setPipActive] = useState(false);
   const [pipWindowRef, setPipWindowRef] = useState<Window | null>(null);
   const [falseAlarmTimestamps, setFalseAlarmTimestamps] = useState<number[]>([]);
@@ -1043,6 +1047,8 @@ export function App() {
             inMeetingMode={session.inMeetingMode}
             cameraOn={session.cameraOn}
             micOn={session.micOn}
+            micOptIn={micOptIn}
+            showMicReloadPrompt={showMicReloadPrompt}
             availableCameras={session.availableCameras}
             voiceCalibrating={session.voiceCalibrating}
             voiceCalProgress={session.voiceCalProgress}
@@ -1053,6 +1059,36 @@ export function App() {
             onDismissIntro={() => {
               setIntroDismissedState(true);
               setIntroDismissed(true);
+            }}
+            onToggleMicOptIn={() => {
+              setMicOptIn((prev) => {
+                const next = !prev;
+                if (next && !settings.micEnabled) {
+                  updateSettings({ micEnabled: true });
+                }
+                return next;
+              });
+            }}
+            onAcceptMicReload={() => {
+              setMicOptIn(true);
+              setShowMicReloadPrompt(false);
+              setMicUsedLastSession(true);
+              if (!settings.micEnabled) {
+                updateSettings({ micEnabled: true });
+              }
+              if (session.status === 'running') {
+                if (!session.micOn) {
+                  void session.toggleMic();
+                }
+              } else {
+                pip.primeCanvasVideo();
+                void session.startSession(undefined, { withMic: true });
+              }
+            }}
+            onDeclineMicReload={() => {
+              setMicOptIn(false);
+              setShowMicReloadPrompt(false);
+              setMicUsedLastSession(false);
             }}
             onAddQuickNote={(text, tags) => {
               handleAddNote(text, tags);
@@ -1069,8 +1105,17 @@ export function App() {
               session.toggleCamera();
             }}
             onToggleMic={() => {
-              if (!settings.micEnabled && !session.micOn) {
-                updateSettings({ micEnabled: true });
+              const turningOn = !session.micOn;
+              if (turningOn) {
+                setMicOptIn(true);
+                setShowMicReloadPrompt(false);
+                setMicUsedLastSession(true);
+                if (!settings.micEnabled) {
+                  updateSettings({ micEnabled: true });
+                }
+              } else {
+                setMicOptIn(false);
+                setMicUsedLastSession(false);
               }
               void session.toggleMic();
             }}
@@ -1084,10 +1129,14 @@ export function App() {
             onCompleteCalmingReset={handleCompleteCalmingReset}
             onStart={() => {
               pip.primeCanvasVideo();
-              if (!settings.micEnabled) {
-                updateSettings({ micEnabled: true });
+              if (micOptIn) {
+                setShowMicReloadPrompt(false);
+                setMicUsedLastSession(true);
+                if (!settings.micEnabled) {
+                  updateSettings({ micEnabled: true });
+                }
               }
-              void session.startSession(undefined, { withMic: true });
+              void session.startSession(undefined, { withMic: micOptIn });
             }}
             onStop={session.stopSession}
             pipSupported={pip.isSupported}

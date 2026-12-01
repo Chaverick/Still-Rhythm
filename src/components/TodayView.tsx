@@ -7,6 +7,8 @@ import {
   formatCameraLabel,
   formatDuration,
   formatShortDuration,
+  loadVoiceWaveOpen,
+  saveVoiceWaveOpen,
   totalFaceTouches,
   totalReliefMoves,
 } from '../lib/storage';
@@ -39,6 +41,8 @@ interface TodayViewProps {
   inMeetingMode: boolean;
   cameraOn: boolean;
   micOn: boolean;
+  micOptIn: boolean;
+  showMicReloadPrompt: boolean;
   availableCameras: CameraDeviceOption[];
   voiceCalibrating: boolean;
   voiceCalProgress: VoiceCalibrationProgress;
@@ -47,6 +51,9 @@ interface TodayViewProps {
   showIntro: boolean;
   todayNotesCount: number;
   onDismissIntro: () => void;
+  onToggleMicOptIn: () => void;
+  onAcceptMicReload: () => void;
+  onDeclineMicReload: () => void;
   onAddQuickNote: (text: string, tags: string[]) => void;
   onDismissMorningStory: () => void;
   onOpenPatterns: () => void;
@@ -93,6 +100,8 @@ export function TodayView({
   inMeetingMode,
   cameraOn,
   micOn,
+  micOptIn,
+  showMicReloadPrompt,
   availableCameras,
   voiceCalibrating,
   voiceCalProgress,
@@ -101,6 +110,9 @@ export function TodayView({
   showIntro,
   todayNotesCount,
   onDismissIntro,
+  onToggleMicOptIn,
+  onAcceptMicReload,
+  onDeclineMicReload,
   onAddQuickNote,
   onDismissMorningStory,
   onOpenPatterns,
@@ -140,6 +152,15 @@ export function TodayView({
   const [noteDraft, setNoteDraft] = useState('');
   const [noteTags, setNoteTags] = useState<string[]>([]);
   const [noteFocused, setNoteFocused] = useState(false);
+  const [voiceWaveOpen, setVoiceWaveOpen] = useState<boolean>(loadVoiceWaveOpen);
+
+  const toggleVoiceWaveOpen = () => {
+    setVoiceWaveOpen((prev) => {
+      const next = !prev;
+      saveVoiceWaveOpen(next);
+      return next;
+    });
+  };
 
   const toggleNoteTag = (tag: string) => {
     setNoteTags((prev) =>
@@ -208,7 +229,9 @@ export function TodayView({
     if (status === 'running') {
       return '';
     }
-    return 'Begin switches your camera and mic on together, or toggle either below.';
+    return micOptIn
+      ? 'Begin starts Camera + Mic together (you can toggle either below anytime).'
+      : 'Begin starts local camera awareness only. Mic is optional — toggle it below anytime.';
   })();
 
   // Sit vs. Stand stretch progress
@@ -263,7 +286,7 @@ export function TodayView({
       {showIntro && (
         <section className="intro-welcome-card" aria-label="Welcome to Still Rhythm">
           <div className="welcome-header">
-            <span className="section-label">Quick start</span>
+            <span className="section-label">Quick start · What access does what</span>
             <button
               type="button"
               id="btn-dismiss-intro-x"
@@ -276,33 +299,60 @@ export function TodayView({
           </div>
           <h2 className="intro-welcome-title">Welcome to Still Rhythm</h2>
           <p className="intro-welcome-lead">
-            A calm, 100% on-device companion for eyebrow awareness, speaking volume, restlessness,
-            and sit/stand desk balance — nothing is ever recorded or sent off your laptop.
+            A calm, 100% on-device companion for eyebrow awareness, restlessness, and sit/stand desk
+            balance — nothing is ever recorded or sent off your laptop.
           </p>
           <div className="intro-steps-grid">
             <div className="intro-step-item">
-              <span className="intro-step-num">1 · Start</span>
-              <span className="intro-step-title">Tap Begin session</span>
+              <span className="intro-step-num">1 · Camera (core)</span>
+              <span className="intro-step-title">Core tracking</span>
               <p className="intro-step-copy">
-                Switches your camera and mic on together. You can toggle either on or off anytime.
+                Watches for hands near your eyebrows, face touches, and sit/stand posture. Used
+                whenever you tap Begin.
               </p>
             </div>
             <div className="intro-step-item">
-              <span className="intro-step-num">2 · Float</span>
-              <span className="intro-step-title">Pop out Mini-window</span>
+              <span className="intro-step-num">2 · Mic (optional)</span>
+              <span className="intro-step-title">Smarter restlessness</span>
               <p className="intro-step-copy">
-                Keeps a tiny card floating over other tabs and Mac apps so you can work naturally.
+                Helps detect talking so restlessness pauses accurately (plus optional voice volume).
+                Stays off unless you opt in below.
               </p>
             </div>
             <div className="intro-step-item">
-              <span className="intro-step-num">3 · Notice &amp; reset</span>
+              <span className="intro-step-num">3 · Float &amp; reset</span>
               <span className="intro-step-title">Gentle cues, zero shame</span>
               <p className="intro-step-copy">
-                A soft glow &amp; chime cue hands near your brows. Use Calm for a 60s guided breath
-                and Patterns to see your week.
+                Pop out the Mini-window to work over other apps. Use Calm for a 60s breath and
+                Patterns to see your week.
               </p>
             </div>
           </div>
+
+          <div className="intro-mic-optin">
+            <div className="intro-mic-optin-copy">
+              <span className="intro-mic-optin-title">Include Mic for restlessness (optional)</span>
+              <span className="intro-mic-optin-sub">
+                {micOptIn
+                  ? 'Selected — Begin will start Camera + Mic together.'
+                  : 'Off by default — Begin starts Camera only unless you switch this on.'}
+              </span>
+            </div>
+            <button
+              type="button"
+              id="btn-intro-mic-optin"
+              role="switch"
+              aria-checked={micOptIn}
+              className={`sensor-toggle-pill ${micOptIn ? 'sensor-toggle-pill--on' : ''}`}
+              onClick={onToggleMicOptIn}
+            >
+              <span>{micOptIn ? 'Mic included' : 'Mic off'}</span>
+              <span className="sensor-mini-switch" aria-hidden="true">
+                <span className="sensor-mini-thumb" />
+              </span>
+            </button>
+          </div>
+
           <div className="welcome-actions">
             {!isRunning && (
               <button
@@ -311,7 +361,7 @@ export function TodayView({
                 disabled={isBusy}
                 onClick={onStart}
               >
-                Begin session
+                {micOptIn ? 'Begin (Camera + Mic)' : 'Begin (Camera only)'}
               </button>
             )}
             <button
@@ -324,6 +374,37 @@ export function TodayView({
             </button>
           </div>
         </section>
+      )}
+
+      {/* Returning Mic User Prompt — ONLY shown on reload if they turned on Mic last session */}
+      {showMicReloadPrompt && !showIntro && !micOn && (
+        <div className="mic-reload-prompt" role="region" aria-label="Optional microphone prompt">
+          <div className="mic-reload-copy">
+            <strong>Turn on mic for restlessness tracking again?</strong>{' '}
+            <span>
+              You used the mic last time for smarter speaking &amp; restlessness detection.
+            </span>
+          </div>
+          <div className="mic-reload-actions">
+            <button
+              type="button"
+              id="btn-accept-mic-reload"
+              className="btn btn-subtle btn-sm"
+              disabled={isBusy}
+              onClick={onAcceptMicReload}
+            >
+              {isRunning ? 'Turn Mic on' : 'Start with Mic'}
+            </button>
+            <button
+              type="button"
+              id="btn-decline-mic-reload"
+              className="btn btn-ghost btn-sm"
+              onClick={onDeclineMicReload}
+            >
+              Camera only
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Contextual: Morning Summary Card (only shows starting the next day until dismissed) */}
@@ -804,9 +885,9 @@ export function TodayView({
           </div>
         )}
 
-        {/* Band 2: Live IEC dBA Voice Loudness Wave (modular: hides when mic is turned off) */}
-        {settings.micEnabled && (
-        <div className="rhythm-band">
+        {/* Band 2: Collapsible Live IEC dBA Voice Loudness Wave (collapsed by default, remembers user choice) */}
+        {(micOn || settings.micEnabled || micOptIn) && (
+        <div className={`rhythm-band ${voiceWaveOpen ? '' : 'rhythm-band--collapsed'}`}>
           <div className="rhythm-band-head">
             <div className="rhythm-band-title-col">
               <div className="rhythm-label-row">
@@ -821,7 +902,9 @@ export function TodayView({
                   }`}
                 >
                   {!isRunning
-                    ? 'Starts with session'
+                    ? micOptIn
+                      ? 'Starts with session'
+                      : 'Mic off'
                     : rhythm.micState === 'denied'
                       ? 'Mic blocked'
                       : rhythm.micState !== 'active'
@@ -832,7 +915,7 @@ export function TodayView({
                             ? `${rhythm.voiceDb} dBA · Comfortable`
                             : `${rhythm.voiceDb} dBA · Quiet`}
                 </span>
-                {isRunning && rhythm.micState === 'active' && rhythm.voiceLeqDb > 0 && (
+                {voiceWaveOpen && isRunning && rhythm.micState === 'active' && rhythm.voiceLeqDb > 0 && (
                   <span
                     className="voice-leq-chip tabular"
                     title="3-second equivalent continuous energy average (LAeq) — ignores brief clicks"
@@ -844,7 +927,7 @@ export function TodayView({
             </div>
 
             <div className="voice-head-actions">
-              {isRunning && rhythm.micState === 'active' && (
+              {voiceWaveOpen && isRunning && rhythm.micState === 'active' && (
                 <div
                   className="voice-trim-group"
                   role="group"
@@ -882,59 +965,78 @@ export function TodayView({
                   </button>
                 </div>
               )}
-              {isRunning && rhythm.micState === 'active' ? (
-                <button
-                  type="button"
-                  className="text-link-btn"
-                  disabled={voiceCalibrating}
-                  title="Talk normally for 3 seconds to center the green zone on your natural voice (does not change Mac mic volume)"
-                  onClick={onCalibrateVoice}
-                >
-                  {voiceCalibrating
-                    ? `Listening (${voiceCalProgress.remainingSec || 3}s)…`
-                    : 'Set my voice'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="text-link-btn"
-                  onClick={onOpenVoiceSettings}
-                >
-                  Voice settings
-                </button>
+              {voiceWaveOpen &&
+                (isRunning && rhythm.micState === 'active' ? (
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    disabled={voiceCalibrating}
+                    title="Talk normally for 3 seconds to center the green zone on your natural voice (does not change Mac mic volume)"
+                    onClick={onCalibrateVoice}
+                  >
+                    {voiceCalibrating
+                      ? `Listening (${voiceCalProgress.remainingSec || 3}s)…`
+                      : 'Set my voice'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-link-btn"
+                    onClick={onOpenVoiceSettings}
+                  >
+                    Voice settings
+                  </button>
+                ))}
+              <button
+                type="button"
+                id="btn-toggle-voice-wave"
+                className="text-link-btn"
+                aria-expanded={voiceWaveOpen}
+                onClick={toggleVoiceWaveOpen}
+              >
+                {voiceWaveOpen ? 'Hide wave ▴' : 'Show wave ▾'}
+              </button>
+            </div>
+          </div>
+
+          {voiceWaveOpen && (
+            <>
+              {voiceCalibrating && (
+                <div className="voice-cal-banner" role="status" aria-live="polite">
+                  <span>
+                    Speak normally for <strong>{voiceCalProgress.remainingSec || 3}s</strong> —
+                    centering green zone on your voice
+                  </span>
+                  <span className="voice-cal-badge">
+                    {voiceCalProgress.hearingVoice ? 'Hearing you ✓' : 'Listening…'}
+                  </span>
+                </div>
               )}
-            </div>
-          </div>
 
-          {voiceCalibrating && (
-            <div className="voice-cal-banner" role="status" aria-live="polite">
-              <span>
-                Speak normally for <strong>{voiceCalProgress.remainingSec || 3}s</strong> — centering
-                green zone on your voice
-              </span>
-              <span className="voice-cal-badge">
-                {voiceCalProgress.hearingVoice ? 'Hearing you ✓' : 'Listening…'}
-              </span>
-            </div>
+              <VoiceWaveMeter
+                active={isRunning && rhythm.micState === 'active'}
+                historyDb={rhythm.voiceHistoryDb}
+                liveDb={rhythm.voiceDb}
+                leqDb={rhythm.voiceLeqDb}
+                noiseFloorDb={rhythm.voiceNoiseFloorDb}
+                comfortMinDb={settings.voiceComfortMinDb}
+                comfortMaxDb={settings.voiceComfortMaxDb}
+                status={rhythm.voiceStatus}
+              />
+              <div className="voice-scale-row tabular">
+                <span>
+                  Quiet · room{' '}
+                  {isRunning && rhythm.micState === 'active'
+                    ? `${rhythm.voiceNoiseFloorDb} dBA`
+                    : 'baseline'}
+                </span>
+                <span>
+                  Comfort ({settings.voiceComfortMinDb}–{settings.voiceComfortMaxDb} dBA)
+                </span>
+                <span>IEC dBA · 125ms</span>
+              </div>
+            </>
           )}
-
-          <VoiceWaveMeter
-            active={isRunning && rhythm.micState === 'active'}
-            historyDb={rhythm.voiceHistoryDb}
-            liveDb={rhythm.voiceDb}
-            leqDb={rhythm.voiceLeqDb}
-            noiseFloorDb={rhythm.voiceNoiseFloorDb}
-            comfortMinDb={settings.voiceComfortMinDb}
-            comfortMaxDb={settings.voiceComfortMaxDb}
-            status={rhythm.voiceStatus}
-          />
-          <div className="voice-scale-row tabular">
-            <span>Quiet · room {isRunning && rhythm.micState === 'active' ? `${rhythm.voiceNoiseFloorDb} dBA` : 'baseline'}</span>
-            <span>
-              Comfort ({settings.voiceComfortMinDb}–{settings.voiceComfortMaxDb} dBA)
-            </span>
-            <span>IEC dBA · 125ms</span>
-          </div>
         </div>
         )}
 

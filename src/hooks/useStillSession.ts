@@ -837,7 +837,7 @@ export function useStillSession({
 
   const startSession = useCallback(
     async (overrideCameraId?: string, opts?: { withMic?: boolean }) => {
-      const startWithMic = opts?.withMic !== false;
+      const startWithMic = opts?.withMic === true;
       if (
         (runningRef.current && cameraOnRef.current) ||
         status === 'requesting-camera' ||
@@ -1117,15 +1117,15 @@ export function useStillSession({
       setWelcomeBack(null);
       appendTelemetry('session-start', 'Session started', {
         cam: formatCameraLabel(videoTrack?.label),
-        mic: startWithMic && settingsRef.current.micEnabled,
+        mic: startWithMic,
         desk: settingsRef.current.workContext,
       });
 
       setStatus('running');
       rafRef.current = requestAnimationFrame(runLoop);
 
-      // Switch mic ON automatically when starting a full session (never blocks if declined!)
-      if (startWithMic && settingsRef.current.micEnabled && voiceMonitorRef.current) {
+      // Only switch mic ON when explicitly opted in for this session (never blocks if declined!)
+      if (startWithMic && voiceMonitorRef.current) {
         void voiceMonitorRef.current.start().then((mState) => {
           if (runningRef.current && mState === 'active') {
             micOnRef.current = true;

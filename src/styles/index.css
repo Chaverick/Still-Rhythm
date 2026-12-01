@@ -4540,9 +4540,77 @@ input[type='range'] {
   gap: 6px;
 }
 
+.intro-mic-optin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-subtle, rgba(128, 120, 108, 0.06));
+  border: 1px solid var(--border);
+}
+
+.intro-mic-optin-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.intro-mic-optin-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.intro-mic-optin-sub {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.mic-reload-prompt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.mic-reload-copy strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.mic-reload-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rhythm-band--collapsed {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.rhythm-band--collapsed .rhythm-band-head {
+  margin-bottom: 0;
+}
+
 @media (max-width: 640px) {
   .intro-steps-grid {
     grid-template-columns: 1fr;
+  }
+  .intro-mic-optin {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }
 
