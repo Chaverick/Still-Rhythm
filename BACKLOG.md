@@ -13,11 +13,13 @@ A living roadmap of ideas, check-ins, and design decisions across **Still** (cam
 | **High** | **Personalized Real-UI Demo Video (v2)** | Queued (needs your photo(s)) | Upgrade the 7/7 real-MediaPipe E2E demo video ([run_detection_demo.mjs](https://github.com/Chaverick/Still/blob/main/tests/e2e/run_detection_demo.mjs)) with: (1) **your face** (from 1 straight-on photo or 4 Photo Booth snaps, kept strictly local/private), (2) **UI spotlight highlights** calling out each reacting control/counter (`Hand near zone`, Pause modal, `Urges redirected`, `Face touches`, `Speaking · ✕`), and (3) a **Patterns & Insights** closing scene showing 7-day trends + "What came together" takeaways. |
 | **High** | **Lip-Picking Awareness Mode** | Planned (requested by friends) | Dedicated lower-lip/mouth zone option (with careful drinking/eating/talking false-positive guards, reusing our visual lip-motion & pinch-posture signals). |
 | **High** | **Local Hand-Pose Sample Collection** | Active now (zero behavior change) | Silently saves lightweight 8-number hand-pose snapshots (no video or images) on both real catches (`Auto-catch`, `Caught it`, `Grace`) and 1-tap labeled false alarms (`Eye scratch`, `Drink`, `Ear`, `Other`). Builds a real personal dataset before turning on any adaptive filter. |
-| **Medium** | **Evaluate Hand Resets for Brow Urges** | 1-week check-in | Review after ~1 week whether the rotating hand-reset cards on the `Calm` tab are actually getting used, or if guided breathing (currently the #1 tool) should stay front and center. |
+| **Medium** | **Evaluate Hand Resets for Brow Urges** | Delayed +1 week (OOO) | Check in once back with ~5+ active desk days to review whether the rotating hand-reset cards on the `Calm` tab are getting used, or if guided breathing (currently the #1 tool) should stay front and center. |
 
 ---
 
-## 2-Week Check-In (Target: Mid-December 2026)
+## Check-In (Target: Late December 2026 · Delayed +1 Week for OOO)
+
+> **Data-Gated Timeline:** Don't force this by calendar date while OOO — wait until local pose sample collection hits critical mass from real daily sessions.
 
 ### 1. Recall-Safe Self-Improving Local Detection (High Priority)
 - **Activation Gate:** Only turn on once a critical mass of local examples is collected (e.g., at least **15 real catches** and **8 labeled false alarms**).
