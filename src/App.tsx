@@ -963,7 +963,14 @@ export function App() {
             onCompleteCalmingReset={handleCompleteCalmingReset}
             onStart={() => {
               pip.primeCanvasVideo();
-              void session.startSession();
+              if (micOptIn) {
+                setShowMicReloadPrompt(false);
+                recordMicUsageDay();
+                if (!settings.micEnabled) {
+                  updateSettings({ micEnabled: true });
+                }
+              }
+              void session.startSession(undefined, { withMic: micOptIn });
             }}
             onStop={session.stopSession}
             onAutoCatch={handlePauseAutoCatch}
