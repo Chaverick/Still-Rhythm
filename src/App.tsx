@@ -1134,6 +1134,7 @@ export function App() {
             onSetPostureManual={session.setPostureManual}
             onConfirmPosturePrompt={session.confirmPosturePrompt}
             onAcknowledgeCameraAngle={session.acknowledgeCameraAngle}
+            onRescanBestCamera={() => void session.rescanBestCamera('manual')}
             onCalibrateVoice={handleCalibrateVoice}
             onSnoozeCalming={session.snoozeCalmingSuggestion}
             onCompleteCalmingReset={handleCompleteCalmingReset}

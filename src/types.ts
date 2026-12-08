@@ -323,6 +323,7 @@ export type TelemetryEventKind =
   | 'bg-audio-ignored'
   | 'posture-prompt'
   | 'posture-confirm'
+  | 'camera-rescan'
   | 'session-start';
 
 export interface HandPoseSnapshot {

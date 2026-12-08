@@ -69,6 +69,7 @@ interface TodayViewProps {
   onSetPostureManual: (next: PostureState) => void;
   onConfirmPosturePrompt: (accepted: boolean) => void;
   onAcknowledgeCameraAngle: () => void;
+  onRescanBestCamera: () => void;
   onCalibrateVoice: () => void;
   onSnoozeCalming: () => void;
   onCompleteCalmingReset: (techniqueId: CalmingTechniqueId) => void;
@@ -130,6 +131,7 @@ export function TodayView({
   onSetPostureManual,
   onConfirmPosturePrompt,
   onAcknowledgeCameraAngle,
+  onRescanBestCamera,
   onCalibrateVoice,
   onSnoozeCalming,
   onCompleteCalmingReset,
@@ -471,6 +473,19 @@ export function TodayView({
             >
               My camera is fine
             </button>
+            {availableCameras.length >= 2 && (
+              <button
+                type="button"
+                id="btn-rescan-best-camera"
+                className="btn btn-subtle btn-sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRescanBestCamera();
+                }}
+              >
+                Rescan best camera
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-ghost btn-sm"
