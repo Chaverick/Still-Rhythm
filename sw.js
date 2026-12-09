@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'stillrhythm-shell-v34';
+const SHELL_CACHE = 'stillrhythm-shell-v35';
 const MODEL_CACHE = 'stillrhythm-models-v1';
 
 const SHELL_ASSETS = [
