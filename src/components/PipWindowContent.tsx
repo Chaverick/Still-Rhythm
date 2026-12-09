@@ -137,7 +137,7 @@ export function PipWindowContent({
   const boutMins = Math.floor(boutSeconds / 60);
   const targetMins = postureState === 'sitting' ? sitWindowMinutes : standWindowMinutes;
   const boutPct = Math.min(100, Math.round((boutMins / Math.max(5, targetMins)) * 100));
-  const readyToSwitch = boutMins >= Math.max(5, targetMins - 3);
+  const readyToSwitch = postureState === 'sitting' && boutMins >= Math.max(5, targetMins - 3);
 
   // Voice dBA meter positioning (26..88 dBA)
   const DB_MIN = 26;
@@ -403,11 +403,11 @@ export function PipWindowContent({
                   </button>
                 </div>
                 <span className={readyToSwitch ? 'pip-posture-ready tabular' : 'pip-posture-calm tabular'}>
-                  {readyToSwitch
-                    ? postureState === 'sitting'
+                  {postureState === 'standing'
+                    ? `Standing · ${boutMins}m`
+                    : readyToSwitch
                       ? `${boutMins}m · Stand soon`
-                      : `${boutMins}m · Sit soon`
-                    : `${postureState === 'standing' ? 'Standing' : 'Sitting'} · ${boutMins}m / ${targetMins}m`}
+                      : `Sitting · ${boutMins}m / ${targetMins}m`}
                 </span>
               </div>
 
