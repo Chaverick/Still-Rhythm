@@ -6,10 +6,11 @@ import {
   appendPoseSample,
   appendTelemetry,
   formatCameraLabel,
+  saveSessionWasActive,
   updatePoseSampleOutcome,
 } from '../lib/storage';
 import { checkModelsCached, LocalVisionEngine } from '../lib/vision';
-import { fireVisualDesktopBanner } from '../lib/visualAlerts';
+import { fireSessionPromptBanner, fireVisualDesktopBanner } from '../lib/visualAlerts';
 import { LocalVoiceMonitor, type VoiceCalibrationProgress } from '../lib/voiceMonitor';
 import { WakeLockController } from '../lib/wakeLock';
 import type {
@@ -355,6 +356,22 @@ export function useStillSession({
     };
   }, [clearPostStartCameraPick, schedulePostStartCameraPick]);
 
+  const wakeReconnectInFlightRef = useRef(false);
+  const wakeReconnectTimerRef = useRef<number | null>(null);
+  const wakeRetryCountRef = useRef(0);
+  const lastHeartbeatWallMsRef = useRef(0);
+  const reconnectCameraAfterWakeRef = useRef<
+    (reason: 'wake' | 'track-ended' | 'visible' | 'device-added' | 'manual') => void
+  >(() => {});
+
+  const clearWakeReconnect = useCallback(() => {
+    wakeRetryCountRef.current = 0;
+    if (wakeReconnectTimerRef.current !== null) {
+      window.clearTimeout(wakeReconnectTimerRef.current);
+      wakeReconnectTimerRef.current = null;
+    }
+  }, []);
+
   const refreshCameras = useCallback(async (fromDeviceChange = false) => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     try {
@@ -376,6 +393,15 @@ export function useStillSession({
         prevKnown.size > 0 &&
         physicalIds.some((id) => !prevKnown.has(id));
       knownPhysicalCamIdsRef.current = new Set(physicalIds);
+
+      if (fromDeviceChange && runningRef.current && cameraOnRef.current) {
+        const curTrack = streamRef.current?.getVideoTracks()[0];
+        if ((!curTrack || curTrack.readyState !== 'live') && settingsRef.current.autoResumeOnWake) {
+          wakeRetryCountRef.current = 0;
+          reconnectCameraAfterWakeRef.current('device-added');
+          return;
+        }
+      }
 
       if (addedNewCam && runningRef.current && cameraOnRef.current && physicalIds.length >= 2) {
         if (deviceRescanTimerRef.current) {
@@ -486,6 +512,10 @@ export function useStillSession({
     cameraOnRef.current = false;
     micOnRef.current = false;
     lastRhythmTickMsRef.current = 0;
+    lastHeartbeatWallMsRef.current = 0;
+    clearPostStartCameraPick();
+    clearWakeReconnect();
+    saveSessionWasActive(false);
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -1106,7 +1136,25 @@ export function useStillSession({
   useEffect(() => {
     if (status !== 'running' || !cameraOn) return;
 
+    lastHeartbeatWallMsRef.current = Date.now();
     const tick = () => {
+      const wallNow = Date.now();
+      const prevWall = lastHeartbeatWallMsRef.current;
+      lastHeartbeatWallMsRef.current = wallNow;
+      const wokeFromSleep = prevWall > 0 && wallNow - prevWall >= 45_000;
+
+      const curTrack = streamRef.current?.getVideoTracks()[0];
+      const trackDead = !curTrack || curTrack.readyState !== 'live';
+      if (
+        runningRef.current &&
+        cameraOnRef.current &&
+        settingsRef.current.autoResumeOnWake &&
+        (trackDead || (wokeFromSleep && performance.now() - lastFrameAdvanceMsRef.current > 3500))
+      ) {
+        reconnectCameraAfterWakeRef.current(wokeFromSleep ? 'wake' : 'track-ended');
+        return;
+      }
+
       const v = videoRef.current;
       if (v && v.paused && runningRef.current) {
         v.play().catch(() => {});
@@ -1374,6 +1422,14 @@ export function useStillSession({
         };
         videoTrack.onended = () => {
           setDiagnostics((d) => ({ ...d, cameraState: 'ended', cameraStalled: true, fps: 0 }));
+          if (
+            runningRef.current &&
+            cameraOnRef.current &&
+            settingsRef.current.autoResumeOnWake &&
+            streamRef.current?.getVideoTracks()[0] === videoTrack
+          ) {
+            reconnectCameraAfterWakeRef.current('track-ended');
+          }
         };
       }
 
@@ -1393,6 +1449,8 @@ export function useStillSession({
       runningRef.current = true;
       cameraOnRef.current = true;
       setCameraOn(true);
+      saveSessionWasActive(true);
+      clearWakeReconnect();
       lastDetectMsRef.current = 0;
       lastVideoTimeRef.current = -1;
       const startNow = performance.now();
@@ -1876,6 +1934,14 @@ export function useStillSession({
             };
             newTrack.onended = () => {
               setDiagnostics((d) => ({ ...d, cameraState: 'ended', cameraStalled: true, fps: 0 }));
+              if (
+                runningRef.current &&
+                cameraOnRef.current &&
+                settingsRef.current.autoResumeOnWake &&
+                streamRef.current?.getVideoTracks()[0] === newTrack
+              ) {
+                reconnectCameraAfterWakeRef.current('track-ended');
+              }
             };
           }
 
@@ -1953,6 +2019,226 @@ export function useStillSession({
 
   rescanBestCameraRef.current = rescanBestCamera;
 
+  // Automatic camera & mic recovery after Mac sleep/wake or USB webcam disconnect/reconnect.
+  // Keeps the active session alive without dropping minutes or requiring a manual Begin click.
+  const reconnectCameraAfterWake = useCallback(
+    (reason: 'wake' | 'track-ended' | 'visible' | 'device-added' | 'manual') => {
+      if (!runningRef.current || !cameraOnRef.current) return;
+      if (wakeReconnectInFlightRef.current) return;
+      if (wakeReconnectTimerRef.current !== null) {
+        if (reason !== 'manual' && reason !== 'device-added') return;
+        window.clearTimeout(wakeReconnectTimerRef.current);
+        wakeReconnectTimerRef.current = null;
+      }
+
+      const retryDelaysMs = [2200, 8000, 20_000];
+      const attemptIdx = wakeRetryCountRef.current;
+      const delayMs =
+        reason === 'manual' ? 100 : retryDelaysMs[Math.min(attemptIdx, retryDelaysMs.length - 1)];
+
+      wakeReconnectTimerRef.current = window.setTimeout(async () => {
+        wakeReconnectTimerRef.current = null;
+        if (!runningRef.current || !cameraOnRef.current) return;
+        if (wakeReconnectInFlightRef.current) return;
+        if (!navigator.mediaDevices?.getUserMedia) return;
+
+        // If camera already recovered on its own (e.g. brief mute), skip re-acquiring
+        const existingTrack = streamRef.current?.getVideoTracks()[0];
+        if (
+          existingTrack &&
+          existingTrack.readyState === 'live' &&
+          !existingTrack.muted &&
+          performance.now() - lastFrameAdvanceMsRef.current < 2500
+        ) {
+          wakeRetryCountRef.current = 0;
+          return;
+        }
+
+        wakeReconnectInFlightRef.current = true;
+        try {
+          const desiredId = settingsRef.current.selectedCameraId;
+          const makeConstraints = (deviceId: string): MediaStreamConstraints => ({
+            video: deviceId
+              ? {
+                  deviceId: { exact: deviceId },
+                  width: { ideal: 1280 },
+                  height: { ideal: 720 },
+                  frameRate: { ideal: 30 },
+                }
+              : {
+                  facingMode: { ideal: 'user' },
+                  width: { ideal: 1280 },
+                  height: { ideal: 720 },
+                  frameRate: { ideal: 30 },
+                },
+            audio: false,
+          });
+
+          let newStream: MediaStream | null = null;
+          try {
+            newStream = await navigator.mediaDevices.getUserMedia(makeConstraints(desiredId));
+          } catch {
+            if (desiredId) {
+              newStream = await navigator.mediaDevices.getUserMedia(makeConstraints(''));
+            }
+          }
+
+          if (!newStream || !runningRef.current || !cameraOnRef.current) {
+            if (newStream) {
+              for (const t of newStream.getTracks()) {
+                try {
+                  t.stop();
+                } catch {
+                  // ignore
+                }
+              }
+            }
+            return;
+          }
+
+          const video = videoRef.current;
+          if (video && rvfcRef.current !== null && video.cancelVideoFrameCallback) {
+            try {
+              video.cancelVideoFrameCallback(rvfcRef.current);
+            } catch {
+              // ignore
+            }
+            rvfcRef.current = null;
+          }
+          bgImageCaptureRef.current = null;
+          bgGrabInFlightRef.current = false;
+          if (bgBitmapRef.current) {
+            try {
+              bgBitmapRef.current.close();
+            } catch {
+              // ignore
+            }
+            bgBitmapRef.current = null;
+          }
+
+          const oldStream = streamRef.current;
+          streamRef.current = newStream;
+          if (oldStream) {
+            for (const t of oldStream.getTracks()) {
+              try {
+                t.stop();
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          const newTrack = newStream.getVideoTracks()[0];
+          if (video) {
+            video.srcObject = newStream;
+            video.muted = true;
+            video.playsInline = true;
+            await video.play().catch(() => {});
+          }
+
+          if (newTrack) {
+            setDiagnostics((d) => ({
+              ...d,
+              cameraState: newTrack.muted ? 'muted' : 'live',
+              cameraStalled: false,
+              cameraLabel: newTrack.label || 'Front camera',
+            }));
+            newTrack.onmute = () => {
+              setDiagnostics((d) => ({ ...d, cameraState: 'muted', cameraStalled: true, fps: 0 }));
+            };
+            newTrack.onunmute = () => {
+              const nowMs = performance.now();
+              lastVideoElAdvanceMsRef.current = nowMs;
+              lastFrameAdvanceMsRef.current = nowMs;
+              setDiagnostics((d) => ({ ...d, cameraState: 'live', cameraStalled: false }));
+            };
+            newTrack.onended = () => {
+              setDiagnostics((d) => ({ ...d, cameraState: 'ended', cameraStalled: true, fps: 0 }));
+              if (
+                runningRef.current &&
+                cameraOnRef.current &&
+                settingsRef.current.autoResumeOnWake &&
+                streamRef.current?.getVideoTracks()[0] === newTrack
+              ) {
+                reconnectCameraAfterWakeRef.current('track-ended');
+              }
+            };
+          }
+
+          const wakeNow = performance.now();
+          const wallNow = Date.now();
+          lastVideoTimeRef.current = -1;
+          lastVideoElAdvanceMsRef.current = wakeNow;
+          lastFrameAdvanceMsRef.current = wakeNow;
+          lastFaceSeenMsRef.current = wallNow;
+          lastRhythmTickMsRef.current = wallNow;
+          lastHeartbeatWallMsRef.current = wallNow;
+          awaySinceMsRef.current = null;
+          wakeRetryCountRef.current = 0;
+          engineRef.current?.resetCache();
+          void wakeLockRef.current?.enable();
+
+          // Also recover mic monitor if it ended during Mac sleep
+          if (micOnRef.current && voiceMonitorRef.current && voiceMonitorRef.current.micState !== 'active') {
+            void voiceMonitorRef.current.start();
+          }
+
+          if (video && typeof video.requestVideoFrameCallback === 'function') {
+            const onVideoFrame = () => {
+              if (!runningRef.current || !cameraOnRef.current) return;
+              const nowMs = performance.now();
+              lastVideoElAdvanceMsRef.current = nowMs;
+              lastFrameAdvanceMsRef.current = nowMs;
+              stepDetection();
+              rvfcRef.current = video.requestVideoFrameCallback?.(onVideoFrame) ?? null;
+            };
+            rvfcRef.current = video.requestVideoFrameCallback(onVideoFrame);
+          }
+
+          void refreshCameras(false);
+          if (!settingsRef.current.selectedCameraId) {
+            schedulePostStartCameraPick(POST_START_CAM_PICK_MS);
+          }
+
+          const camName = formatCameraLabel(newTrack?.label);
+          appendTelemetry('camera-wake-resume', `Camera reconnected automatically (${camName})`, {
+            reason,
+          });
+          showWhisper(`Welcome back — reconnected ${camName} automatically`, undefined, 4600);
+          fireSessionPromptBanner({
+            title: 'Still Rhythm resumed automatically',
+            body: `Watching with ${camName}. Click anytime to open.`,
+            tag: 'still-rhythm-wake-resumed',
+            durationMs: 6500,
+            onClick: () => unlockAudio(),
+          });
+        } catch {
+          wakeRetryCountRef.current += 1;
+          if (wakeRetryCountRef.current < retryDelaysMs.length && runningRef.current && cameraOnRef.current) {
+            reconnectCameraAfterWakeRef.current(reason);
+          } else {
+            fireSessionPromptBanner({
+              title: 'Still Rhythm paused after sleep',
+              body: 'Click this notification to reconnect your camera and resume watching.',
+              tag: 'still-rhythm-wake-prompt',
+              requireInteraction: true,
+              onClick: () => {
+                unlockAudio();
+                wakeRetryCountRef.current = 0;
+                reconnectCameraAfterWakeRef.current('manual');
+              },
+            });
+          }
+        } finally {
+          wakeReconnectInFlightRef.current = false;
+        }
+      }, delayMs);
+    },
+    [refreshCameras, schedulePostStartCameraPick, showWhisper, stepDetection]
+  );
+
+  reconnectCameraAfterWakeRef.current = reconnectCameraAfterWake;
+
   // Switch cameras seamlessly (or pass '' to re-scan all cameras and pick the front-facing one)
   const switchCamera = useCallback(
     async (deviceId: string) => {
@@ -1973,7 +2259,7 @@ export function useStillSession({
     return () => window.clearInterval(interval);
   }, [status, flushRhythmSeconds]);
 
-  // Visibility change handler for non-blocking 20-second Welcome Back whisper + optimal camera rescan
+  // Visibility change handler for non-blocking 20-second Welcome Back whisper + automatic wake camera recovery
   useEffect(() => {
     const onVisibility = () => {
       if (!runningRef.current) return;
@@ -2003,8 +2289,13 @@ export function useStillSession({
         if (cameraOnRef.current) {
           const track = streamRef.current?.getVideoTracks()[0];
           if (!track || track.readyState !== 'live') {
-            stopSession();
-            showWhisper('Camera paused while away · tap Begin to resume', undefined, 6000);
+            if (settingsRef.current.autoResumeOnWake) {
+              wakeRetryCountRef.current = 0;
+              reconnectCameraAfterWakeRef.current('visible');
+            } else {
+              stopSession();
+              showWhisper('Camera paused while away · tap Begin to resume', undefined, 6000);
+            }
           } else if (videoRef.current && videoRef.current.paused) {
             videoRef.current.play().catch(() => {});
           }
@@ -2019,6 +2310,8 @@ export function useStillSession({
   useEffect(() => {
     return () => {
       runningRef.current = false;
+      clearPostStartCameraPick();
+      clearWakeReconnect();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (testGlowTimerRef.current) window.clearTimeout(testGlowTimerRef.current);
       if (whisperTimerRef.current) window.clearTimeout(whisperTimerRef.current);

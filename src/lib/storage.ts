@@ -236,6 +236,7 @@ export const DEFAULT_SETTINGS: StillSettings = {
   stage2RepeatChime: true,
   desktopVisualBanner: false,
   autoPipOnTabSwitch: true,
+  autoResumeOnWake: true,
   stage1DwellSec: 1.2,
   stage2DwellSec: 2.6,
   zoneScale: 1.0,
@@ -412,6 +413,24 @@ export function loadSettings(): StillSettings {
 
 export function saveSettings(settings: StillSettings): void {
   writeJson(KEYS.settings, settings);
+}
+
+const SESSION_ACTIVE_KEY = 'stillrhythm:session-active:v1';
+
+export function loadSessionWasActive(): boolean {
+  try {
+    return window.localStorage.getItem(SESSION_ACTIVE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveSessionWasActive(active: boolean): void {
+  try {
+    window.localStorage.setItem(SESSION_ACTIVE_KEY, active ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function loadCalibration(): PostureCalibration {
