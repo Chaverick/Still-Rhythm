@@ -497,7 +497,9 @@ export function useStillSession({
     }
   }, []);
 
-  const resetDwellState = useCallback(() => {
+  const falseAlarmCooldownUntilMsRef = useRef(0);
+
+  const resetDwellState = useCallback((cooldownMs = 0) => {
     dwellRef.current = 0;
     stage1FiredRef.current = false;
     stage1StartedAtRef.current = 0;
@@ -505,6 +507,10 @@ export function useStillSession({
     setDwellSec(0);
     setStage1AutoCatch(null);
     setEdgeGlowActive(false);
+    if (cooldownMs > 0) {
+      falseAlarmCooldownUntilMsRef.current = performance.now() + cooldownMs;
+      engineRef.current?.resetCache();
+    }
   }, []);
 
   const stopSession = useCallback(() => {
@@ -957,7 +963,7 @@ export function useStillSession({
     }
 
     // Classic Still two-stage gentle brow awareness alerting logic (never paused by camera-angle tip or welcomeBack toast!)
-    if (!pauseSheetOpenRef.current) {
+    if (!pauseSheetOpenRef.current && now >= falseAlarmCooldownUntilMsRef.current) {
       if (frame.handInZone) {
         lastHandInZoneMsRef.current = now;
         const nextDwell = Math.min(s.stage2DwellSec + 1.5, dwellRef.current + dt);
@@ -2697,7 +2703,7 @@ export function useStillSession({
 
   const cancelStage1FalseAlarm = useCallback(
     (falseAlarmEventId?: string) => {
-      resetDwellState();
+      resetDwellState(10_000);
       showWhisper('False alarm noted', undefined, 6800, falseAlarmEventId);
     },
     [resetDwellState, showWhisper]

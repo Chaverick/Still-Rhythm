@@ -317,7 +317,7 @@ export interface WelcomeBackPrompt {
   reason: 'stepped-away' | 'tab-returned';
 }
 
-export type FalseAlarmReason = 'eye-scratch' | 'drinking' | 'ear' | 'other';
+export type FalseAlarmReason = 'hands-on-desk' | 'eye-scratch' | 'drinking' | 'ear' | 'other';
 
 export interface CameraAngleWarning {
   reason: 'side' | 'top-down' | 'edge';
@@ -359,6 +359,8 @@ export interface HandPoseSnapshot {
   topDownStrength: number;
   /** Side-angle camera flag */
   sideAngle: boolean;
+  /** MediaPipe HandLandmarker handedness confidence score (0..1) */
+  handConfidence?: number;
   /** Dwell duration in seconds at moment of event */
   dwellSec: number;
   /** Which zone was closest */
@@ -369,6 +371,7 @@ export type SampleOutcome =
   | 'real-autocatch'
   | 'real-stage2'
   | 'real-grace'
+  | 'fp-hands-on-desk'
   | 'fp-eye-scratch'
   | 'fp-drinking'
   | 'fp-ear'
