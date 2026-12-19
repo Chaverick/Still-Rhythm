@@ -457,7 +457,7 @@ export function usePictureInPicture(
       try {
         if (docPiP?.requestWindow) {
           try {
-            const win = await docPiP.requestWindow({ width: 350, height: 396 });
+            const win = await docPiP.requestWindow({ width: 316, height: 248 });
             win.document.documentElement.setAttribute('data-theme', stateRef.current.theme);
             win.document.title = 'Still Rhythm';
 
