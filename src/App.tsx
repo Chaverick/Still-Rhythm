@@ -1105,6 +1105,13 @@ export function App() {
             sideAngle={session.diagnostics.sideAngle}
             cameraState={session.diagnostics.cameraState}
             cameraStalled={session.diagnostics.cameraStalled}
+            cameraOn={session.cameraOn}
+            micOn={session.micOn}
+            cameraLabel={session.diagnostics.cameraLabel}
+            selectedCameraId={settings.selectedCameraId}
+            availableCameras={session.availableCameras}
+            frameGeometry={session.frameGeometry}
+            pipWindow={pip.pipWindow}
             detectCount={session.diagnostics.detectCount}
             handsCount={session.diagnostics.handsCount}
             fps={session.diagnostics.fps}
@@ -1130,6 +1137,25 @@ export function App() {
             pendingPosturePrompt={session.rhythm.pendingPosturePrompt}
             cameraAngleWarning={session.cameraAngleWarning}
             onAcknowledgeCameraAngle={session.acknowledgeCameraAngle}
+            onToggleCamera={() => {
+              pip.primeCanvasVideo();
+              session.toggleCamera();
+            }}
+            onToggleMic={() => {
+              const turningOn = !session.micOn;
+              if (turningOn) {
+                setMicOptIn(true);
+                setShowMicReloadPrompt(false);
+                recordMicUsageDay();
+                if (!settings.micEnabled) {
+                  updateSettings({ micEnabled: true });
+                }
+              }
+              void session.toggleMic();
+            }}
+            onSelectCamera={handleSelectCamera}
+            onRescanBestCamera={() => void session.rescanBestCamera('manual')}
+            onUpdateWorkContext={(next) => updateSettings({ workContext: next })}
             onTogglePosture={session.setPostureManual}
             onConfirmPosturePrompt={session.confirmPosturePrompt}
             onToggleMeetingMode={session.toggleMeetingMode}
@@ -1297,6 +1323,7 @@ export function App() {
             onOpenCameraSetup={handleOpenCameraSetup}
             onOpenVoiceSettings={handleOpenVoiceSettings}
             onUpdateSettings={updateSettings}
+            onSelectCamera={handleSelectCamera}
             onToggleCamera={() => {
               pip.primeCanvasVideo();
               session.toggleCamera();
